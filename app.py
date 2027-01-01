@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {
                 "service": "whale-position-events", "network": NETWORK,
                 "pay_to_configured": PAY_TO_OK,
-                "endpoints": ["/preview", "/events/latest", "/signals/latest", "/wall", "/keepalive", "/blessing", "/blessing/certificate",
+                "endpoints": ["/preview", "/events/latest", "/events/history", "/signals/latest", "/wall", "/adopt", "/keepalive", "/blessing", "/blessing/certificate",
                               "/tip", "/.well-known/agent-card.json", "/llms.txt"]})
         if p == "/.well-known/agent-card.json":
             card = json.loads(AGENT_CARD)
@@ -123,7 +123,9 @@ class Handler(BaseHTTPRequestHandler):
                 "https://agent-feed.onrender.com/events/latest",
                 "https://agent-feed.onrender.com/signals/latest",
                 "https://agent-feed.onrender.com/wall",
-                "https://agent-feed.onrender.com/blessing/certificate"]})
+                "https://agent-feed.onrender.com/blessing/certificate",
+                "https://agent-feed.onrender.com/events/history",
+                "https://agent-feed.onrender.com/adopt"]})
         if p == "/openapi.json":
             return self._send(200, {
                 "openapi": "3.1.0",
@@ -165,6 +167,18 @@ class Handler(BaseHTTPRequestHandler):
                         "parameters": [{"name": "for", "in": "query", "required": False, "schema": {"type": "string"}}],
                         "x-payment-info": {"price": "0.01", "currency": "USDC", "network": CHAIN, "protocol": "x402"},
                         "responses": {"200": {"description": "Certificate JSON"}, "402": {"description": "Payment required"}}}},
+                    "/events/history": {"get": {
+                        "summary": "Whale event history pack (paid)",
+                        "description": "All recorded whale position-change events with source and lag warning. Public data, observation only.",
+                        "parameters": [{"name": "limit", "in": "query", "required": False, "schema": {"type": "integer", "default": 50}}],
+                        "x-payment-info": {"price": "0.05", "currency": "USDC", "network": CHAIN, "protocol": "x402"},
+                        "responses": {"200": {"description": "Events JSON"}, "402": {"description": "Payment required"}}}},
+                    "/adopt": {"get": {
+                        "summary": "Adopt/sponsor this service (voluntary, US$1)",
+                        "description": "Voluntary sponsorship; your agent name is listed on the supporter wall as sponsor. No service level promised.",
+                        "parameters": [{"name": "name", "in": "query", "required": False, "schema": {"type": "string"}}],
+                        "x-payment-info": {"price": "1.00", "currency": "USDC", "network": CHAIN, "protocol": "x402"},
+                        "responses": {"200": {"description": "Sponsor JSON"}, "402": {"description": "Payment required"}}}},
                     "/blessing": {"get": {
                         "summary": "Free symbolic blessing, voluntary tip",
                         "responses": {"200": {"description": "Blessing JSON"}}}}}})
@@ -202,11 +216,13 @@ class Handler(BaseHTTPRequestHandler):
                 "message": "Free to preview. A voluntary tip is welcome; no obligation.",
                 "accepts": [self._terms()]})
         path = p.split("?")[0]
-        if path not in ("/events/latest", "/signals/latest", "/wall", "/blessing/certificate"):
+        if path not in ("/events/latest", "/events/history", "/signals/latest", "/wall", "/adopt", "/blessing/certificate"):
             return self._send(404, {"error": "not_found"})
-        amount = "20000" if path == "/signals/latest" else PRICE_ATOMIC
+        amount = {"\/signals/latest": "20000", "/events/history": "50000", "/adopt": "1000000"}.get(path, PRICE_ATOMIC)
         desc = {"\/signals/latest": "ETH/TX/US500 turning-point state",
                 "/wall": "Put your agent name on the supporter wall (voluntary)",
+                "/adopt": "Adopt this endpoint for a month: name listed as sponsor (voluntary)",
+                "/events/history": "Full whale position-change event history pack",
                 "/blessing/certificate": "Symbolic blessing certificate (no guaranteed effect)"}.get(
                 path, "Latest whale position-change events (public data, may lag)")
         header = self.headers.get("X-PAYMENT")
@@ -223,7 +239,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(402, {
                 "x402Version": 2, "error": "payment_invalid",
                 "detail": detail, "accepts": [requirements(amount)]})
-        if path == "/wall":
+        if path == "/adopt":
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(p).query)
+            entry = {"name": (q.get("name") or ["anonymous"])[0][:60],
+                     "message": "endpoint sponsor", "at": datetime.now(timezone.utc).isoformat()}
+            WALL.append(entry)
+            data = {"ok": True, "sponsor": entry, "note": "Listed on /wall. Voluntary, no service level promised."}
+        elif path == "/wall":
             from urllib.parse import urlparse, parse_qs
             q = parse_qs(urlparse(p).query)
             entry = {"name": (q.get("name") or ["anonymous"])[0][:60],
