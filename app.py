@@ -130,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/events/latest": {"get": {
                         "summary": "Latest whale position-change events (paid)",
                         "description": "Call when an agent needs current large-trader position changes (opens/adds/reduces/closes) as structured JSON.",
+                        "parameters": [{"name": "limit", "in": "query", "required": False, "schema": {"type": "integer", "default": 20}, "description": "Max events to return"}],
                         "x-payment-info": {"price": "0.01", "currency": "USDC",
                                            "network": CHAIN, "protocol": "x402"},
                         "responses": {"200": {"description": "Events JSON"},
