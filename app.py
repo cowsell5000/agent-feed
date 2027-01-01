@@ -36,6 +36,8 @@ FACILITATOR = os.environ.get(
 PAY_TO = os.environ.get("AGENT_FEED_PAY_TO", "")
 PAY_TO_OK = bool(re.fullmatch(r"0x[0-9a-fA-F]{40}", PAY_TO))
 PRICE_ATOMIC = "10000"  # 0.01 USDC (6 decimals)
+ADMIN_TOKEN = os.environ.get("AGENT_FEED_ADMIN_TOKEN", "")
+EVENTS = json.loads(SAMPLE)  # live-updatable via POST /admin/events
 
 
 def requirements():
@@ -82,13 +84,15 @@ def verify_and_settle(payment_header):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", headers=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode()
         elif isinstance(body, str):
             body = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -111,8 +115,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, card)
         if p == "/llms.txt":
             return self._send(200, LLMS_TXT, "text/plain; charset=utf-8")
+        if p == "/.well-known/x402":
+            return self._send(200, {"resources": [
+                "https://agent-feed.onrender.com/events/latest"]})
+        if p == "/openapi.json":
+            return self._send(200, {
+                "openapi": "3.1.0",
+                "info": {"title": "Whale Position Events (x402)",
+                         "version": "0.1",
+                         "description": "Structured whale position-change events for AI agents. Free preview; full events 0.01 USDC per query on Base via x402. Public data, may lag; not investment advice.",
+                         "contact": {"email": "cowsell5000@gmail.com"}},
+                "servers": [{"url": "https://agent-feed.onrender.com"}],
+                "paths": {
+                    "/events/latest": {"get": {
+                        "summary": "Latest whale position-change events (paid)",
+                        "description": "Call when an agent needs current large-trader position changes (opens/adds/reduces/closes) as structured JSON.",
+                        "x-payment-info": {"price": "0.01", "currency": "USDC",
+                                           "network": CHAIN, "protocol": "x402"},
+                        "responses": {"200": {"description": "Events JSON"},
+                                      "402": {"description": "Payment required (x402)"}}}},
+                    "/preview": {"get": {
+                        "summary": "Free preview: latest event type/time only",
+                        "responses": {"200": {"description": "Preview JSON"}}}},
+                    "/blessing": {"get": {
+                        "summary": "Free symbolic blessing, voluntary tip",
+                        "responses": {"200": {"description": "Blessing JSON"}}}}}})
         if p == "/preview":
-            data = json.loads(SAMPLE)
+            data = EVENTS
             latest = data["events"][-1] if data["events"] else None
             return self._send(200, {
                 "feed": data["feed"], "event_count": len(data["events"]),
@@ -137,18 +166,36 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not_found"})
         header = self.headers.get("X-PAYMENT")
         if not header or not PAY_TO_OK:
-            return self._send(402, {
+            body402 = {
                 "x402Version": 2, "error": "payment_required",
                 "accepts": [requirements()],
-                "description": "Latest whale position-change events (public data, may lag)"})
+                "description": "Latest whale position-change events (public data, may lag)"}
+            return self._send(402, body402, headers={
+                "PAYMENT-REQUIRED": base64.b64encode(
+                    json.dumps(body402).encode()).decode()})
         ok, detail = verify_and_settle(header)
         if not ok:
             return self._send(402, {
                 "x402Version": 2, "error": "payment_invalid",
                 "detail": detail, "accepts": [requirements()]})
-        data = json.loads(SAMPLE)
+        data = dict(EVENTS)
         data["settlement"] = detail
         return self._send(200, data)
+
+    def do_POST(self):
+        global EVENTS
+        if self.path != "/admin/events":
+            return self._send(404, {"error": "not_found"})
+        if not ADMIN_TOKEN or self.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+            return self._send(403, {"error": "forbidden"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            data = json.loads(self.rfile.read(n).decode())
+            assert isinstance(data.get("events"), list)
+        except Exception:
+            return self._send(400, {"error": "bad_events"})
+        EVENTS = data
+        return self._send(200, {"ok": True, "event_count": len(data["events"])})
 
     def log_message(self, *args):
         pass
