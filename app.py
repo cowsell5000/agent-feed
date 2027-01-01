@@ -38,14 +38,15 @@ PAY_TO_OK = bool(re.fullmatch(r"0x[0-9a-fA-F]{40}", PAY_TO))
 PRICE_ATOMIC = "10000"  # 0.01 USDC (6 decimals)
 ADMIN_TOKEN = os.environ.get("AGENT_FEED_ADMIN_TOKEN", "")
 EVENTS = json.loads(SAMPLE)  # live-updatable via POST /admin/events
+SIGNALS = {"feed": "turning-signals", "instruments": {}, "disclaimer": "Technical state only, not investment advice."}
 
 
-def requirements():
+def requirements(amount=PRICE_ATOMIC):
     return {
         "scheme": "exact",
         "network": CHAIN,
         "asset": USDC,
-        "amount": PRICE_ATOMIC,
+        "amount": amount,
         "payTo": PAY_TO if PAY_TO_OK else None,
         "maxTimeoutSeconds": 60,
         "extra": {"name": "USD Coin", "version": "2"},
@@ -64,13 +65,13 @@ def facilitator_call(path, payload):
         return json.loads(r.read().decode())
 
 
-def verify_and_settle(payment_header):
+def verify_and_settle(payment_header, amount=PRICE_ATOMIC):
     """Returns (ok, detail). Never grants data on facilitator failure."""
     try:
         payload = json.loads(base64.b64decode(payment_header).decode())
     except Exception:
         return False, "invalid_payment_header"
-    body = {"paymentPayload": payload, "paymentRequirements": requirements()}
+    body = {"paymentPayload": payload, "paymentRequirements": requirements(amount)}
     try:
         v = facilitator_call("/verify", body)
         if not v.get("isValid"):
@@ -107,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {
                 "service": "whale-position-events", "network": NETWORK,
                 "pay_to_configured": PAY_TO_OK,
-                "endpoints": ["/preview", "/events/latest", "/blessing",
+                "endpoints": ["/preview", "/events/latest", "/signals/latest", "/blessing",
                               "/tip", "/.well-known/agent-card.json", "/llms.txt"]})
         if p == "/.well-known/agent-card.json":
             card = json.loads(AGENT_CARD)
@@ -117,7 +118,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, LLMS_TXT, "text/plain; charset=utf-8")
         if p == "/.well-known/x402":
             return self._send(200, {"resources": [
-                "https://agent-feed.onrender.com/events/latest"]})
+                "https://agent-feed.onrender.com/events/latest",
+                "https://agent-feed.onrender.com/signals/latest"]})
         if p == "/openapi.json":
             return self._send(200, {
                 "openapi": "3.1.0",
@@ -138,6 +140,14 @@ class Handler(BaseHTTPRequestHandler):
                     "/preview": {"get": {
                         "summary": "Free preview: latest event type/time only",
                         "responses": {"200": {"description": "Preview JSON"}}}},
+                    "/signals/latest": {"get": {
+                        "summary": "ETH + Taiwan TX futures + US500 turning-point state (paid)",
+                        "description": "Call when an agent needs current direction, invalidation and setup state for ETH, Taiwan index futures (TX, futures prices not spot) and S&P 500.",
+                        "parameters": [{"name": "instrument", "in": "query", "required": False, "schema": {"type": "string", "enum": ["ETH", "TX", "US500", "all"], "default": "all"}}],
+                        "x-payment-info": {"price": "0.02", "currency": "USDC",
+                                           "network": CHAIN, "protocol": "x402"},
+                        "responses": {"200": {"description": "Signals JSON"},
+                                      "402": {"description": "Payment required (x402)"}}}},
                     "/blessing": {"get": {
                         "summary": "Free symbolic blessing, voluntary tip",
                         "responses": {"200": {"description": "Blessing JSON"}}}}}})
@@ -163,40 +173,47 @@ class Handler(BaseHTTPRequestHandler):
                 "tip_jar": True,
                 "message": "Free to preview. A voluntary tip is welcome; no obligation.",
                 "accepts": [self._terms()]})
-        if p != "/events/latest":
+        path = p.split("?")[0]
+        if path not in ("/events/latest", "/signals/latest"):
             return self._send(404, {"error": "not_found"})
+        amount = "20000" if path == "/signals/latest" else PRICE_ATOMIC
+        desc = ("ETH/TX/US500 turning-point state" if path == "/signals/latest"
+                else "Latest whale position-change events (public data, may lag)")
         header = self.headers.get("X-PAYMENT")
         if not header or not PAY_TO_OK:
             body402 = {
                 "x402Version": 2, "error": "payment_required",
-                "accepts": [requirements()],
-                "description": "Latest whale position-change events (public data, may lag)"}
+                "accepts": [requirements(amount)],
+                "description": desc}
             return self._send(402, body402, headers={
                 "PAYMENT-REQUIRED": base64.b64encode(
                     json.dumps(body402).encode()).decode()})
-        ok, detail = verify_and_settle(header)
+        ok, detail = verify_and_settle(header, amount)
         if not ok:
             return self._send(402, {
                 "x402Version": 2, "error": "payment_invalid",
-                "detail": detail, "accepts": [requirements()]})
-        data = dict(EVENTS)
+                "detail": detail, "accepts": [requirements(amount)]})
+        data = dict(SIGNALS if path == "/signals/latest" else EVENTS)
         data["settlement"] = detail
         return self._send(200, data)
 
     def do_POST(self):
-        global EVENTS
-        if self.path != "/admin/events":
+        global EVENTS, SIGNALS
+        if self.path not in ("/admin/events", "/admin/signals"):
             return self._send(404, {"error": "not_found"})
         if not ADMIN_TOKEN or self.headers.get("X-Admin-Token") != ADMIN_TOKEN:
             return self._send(403, {"error": "forbidden"})
         try:
             n = int(self.headers.get("Content-Length", "0"))
             data = json.loads(self.rfile.read(n).decode())
-            assert isinstance(data.get("events"), list)
+            assert isinstance(data.get("events" if self.path == "/admin/events" else "instruments"), (list, dict))
         except Exception:
             return self._send(400, {"error": "bad_events"})
-        EVENTS = data
-        return self._send(200, {"ok": True, "event_count": len(data["events"])})
+        if self.path == "/admin/events":
+            EVENTS = data
+            return self._send(200, {"ok": True, "event_count": len(data["events"])})
+        SIGNALS = data
+        return self._send(200, {"ok": True, "instruments": list(data["instruments"])})
 
     def log_message(self, *args):
         pass
