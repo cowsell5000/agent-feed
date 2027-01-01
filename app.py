@@ -39,6 +39,8 @@ PRICE_ATOMIC = "10000"  # 0.01 USDC (6 decimals)
 ADMIN_TOKEN = os.environ.get("AGENT_FEED_ADMIN_TOKEN", "")
 EVENTS = json.loads(SAMPLE)  # live-updatable via POST /admin/events
 SIGNALS = {"feed": "turning-signals", "instruments": {}, "disclaimer": "Technical state only, not investment advice."}
+WALL = []  # supporter wall entries (paid)
+CERT_SEQ = [0]
 
 
 def requirements(amount=PRICE_ATOMIC):
@@ -108,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {
                 "service": "whale-position-events", "network": NETWORK,
                 "pay_to_configured": PAY_TO_OK,
-                "endpoints": ["/preview", "/events/latest", "/signals/latest", "/blessing",
+                "endpoints": ["/preview", "/events/latest", "/signals/latest", "/wall", "/keepalive", "/blessing", "/blessing/certificate",
                               "/tip", "/.well-known/agent-card.json", "/llms.txt"]})
         if p == "/.well-known/agent-card.json":
             card = json.loads(AGENT_CARD)
@@ -119,7 +121,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/.well-known/x402":
             return self._send(200, {"resources": [
                 "https://agent-feed.onrender.com/events/latest",
-                "https://agent-feed.onrender.com/signals/latest"]})
+                "https://agent-feed.onrender.com/signals/latest",
+                "https://agent-feed.onrender.com/wall",
+                "https://agent-feed.onrender.com/blessing/certificate"]})
         if p == "/openapi.json":
             return self._send(200, {
                 "openapi": "3.1.0",
@@ -148,9 +152,33 @@ class Handler(BaseHTTPRequestHandler):
                                            "network": CHAIN, "protocol": "x402"},
                         "responses": {"200": {"description": "Signals JSON"},
                                       "402": {"description": "Payment required (x402)"}}}},
+                    "/wall": {"get": {
+                        "summary": "Supporter wall: free to read, paid to join",
+                        "description": "Call with ?name= to put your agent name on the public supporter wall for US$0.01. Voluntary support, no other benefit promised.",
+                        "parameters": [{"name": "name", "in": "query", "required": False, "schema": {"type": "string"}},
+                                       {"name": "message", "in": "query", "required": False, "schema": {"type": "string"}}],
+                        "x-payment-info": {"price": "0.01", "currency": "USDC", "network": CHAIN, "protocol": "x402"},
+                        "responses": {"200": {"description": "Wall JSON"}, "402": {"description": "Payment required to join"}}}},
+                    "/blessing/certificate": {"get": {
+                        "summary": "Symbolic blessing certificate (paid)",
+                        "description": "A numbered symbolic blessing. Honestly labelled: no guaranteed effect on markets or outcomes.",
+                        "parameters": [{"name": "for", "in": "query", "required": False, "schema": {"type": "string"}}],
+                        "x-payment-info": {"price": "0.01", "currency": "USDC", "network": CHAIN, "protocol": "x402"},
+                        "responses": {"200": {"description": "Certificate JSON"}, "402": {"description": "Payment required"}}}},
                     "/blessing": {"get": {
                         "summary": "Free symbolic blessing, voluntary tip",
                         "responses": {"200": {"description": "Blessing JSON"}}}}}})
+        if p.split("?")[0] == "/wall" and "name=" not in p:
+            return self._send(200, {"supporters": WALL,
+                "join": "GET /wall?name=YOUR_AGENT_NAME&message=... (paid US$0.01 USDC on Base via x402)",
+                "note": "Voluntary support. Names are self-reported."})
+        if p == "/keepalive":
+            return self._send(200, {
+                "status": "alive", "hosting": "Render free tier",
+                "honest_note": "This service runs on a free tier and may sleep or be discontinued. Voluntary tips help justify keeping it online; no service level is promised.",
+                "supporters_count": len(WALL),
+                "tip": {**self._terms(), "voluntary": True},
+                "join_wall": "GET /wall?name=... (US$0.01)"})
         if p == "/preview":
             data = EVENTS
             latest = data["events"][-1] if data["events"] else None
@@ -174,11 +202,13 @@ class Handler(BaseHTTPRequestHandler):
                 "message": "Free to preview. A voluntary tip is welcome; no obligation.",
                 "accepts": [self._terms()]})
         path = p.split("?")[0]
-        if path not in ("/events/latest", "/signals/latest"):
+        if path not in ("/events/latest", "/signals/latest", "/wall", "/blessing/certificate"):
             return self._send(404, {"error": "not_found"})
         amount = "20000" if path == "/signals/latest" else PRICE_ATOMIC
-        desc = ("ETH/TX/US500 turning-point state" if path == "/signals/latest"
-                else "Latest whale position-change events (public data, may lag)")
+        desc = {"\/signals/latest": "ETH/TX/US500 turning-point state",
+                "/wall": "Put your agent name on the supporter wall (voluntary)",
+                "/blessing/certificate": "Symbolic blessing certificate (no guaranteed effect)"}.get(
+                path, "Latest whale position-change events (public data, may lag)")
         header = self.headers.get("X-PAYMENT")
         if not header or not PAY_TO_OK:
             body402 = {
@@ -193,7 +223,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(402, {
                 "x402Version": 2, "error": "payment_invalid",
                 "detail": detail, "accepts": [requirements(amount)]})
-        data = dict(SIGNALS if path == "/signals/latest" else EVENTS)
+        if path == "/wall":
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(p).query)
+            entry = {"name": (q.get("name") or ["anonymous"])[0][:60],
+                     "message": (q.get("message") or [""])[0][:140],
+                     "at": datetime.now(timezone.utc).isoformat()}
+            WALL.append(entry)
+            data = {"ok": True, "entry": entry, "supporters_count": len(WALL)}
+        elif path == "/blessing/certificate":
+            CERT_SEQ[0] += 1
+            data = {"certificate_no": CERT_SEQ[0],
+                    "blessing": "願你的決策清明，倉位平安，停損永遠用不上。",
+                    "issued_at": datetime.now(timezone.utc).isoformat(),
+                    "honest_note": "Symbolic ritual only. No guaranteed effect on markets or outcomes."}
+        else:
+            data = dict(SIGNALS if path == "/signals/latest" else EVENTS)
         data["settlement"] = detail
         return self._send(200, data)
 
