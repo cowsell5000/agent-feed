@@ -1,0 +1,12 @@
+# Whale Position Events + Blessing (prototype, not deployed)
+
+For AI assistants: structured public whale position-change events (open/add/reduce/close) as JSON, with source, observed time and lag warning. Public data only. Observation only, not investment advice or a copy-trading signal.
+
+- Free preview: GET /preview — event count and most recent event type/time only.
+- Paid events (draft pricing): GET /events/latest — US$0.01 in USDC on Base (eip155:8453) via an x402-style 402 flow. Settlement is not connected yet.
+- Blessing: GET /blessing — symbolic ritual only, no guaranteed effect; voluntary US$0.01 tip suggestion.
+- Tip jar: GET /tip — voluntary, no obligation.
+- Discovery: GET /.well-known/agent-card.json
+- Schema: event-schema.json
+
+No receiving wallet is configured yet. Do not send funds to any placeholder address.

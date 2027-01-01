@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: agent-feed
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python3 app.py
+    envVars:
+      - key: AGENT_FEED_PAY_TO
+        value: "0x5b5f317156448422eeb0540d2c8502a08f39f241"
+      - key: X402_NETWORK
+        value: testnet
+      # Switch to mainnet after CDP keys are set:
+      # - key: CDP_API_KEY_ID
+      #   sync: false
+      # - key: CDP_API_KEY_SECRET
+      #   sync: false
