@@ -1,1 +1,116 @@
-{"capabilities":{"pushNotifications":false,"streaming":false},"defaultInputModes":["application/json"],"defaultOutputModes":["application/json"],"description":"Structured public whale position-change events for AI assistants, plus a symbolic blessing endpoint. Public data only, may lag. Observation only, not investment advice or a copy-trading signal. The blessing is a symbolic ritual with no guaranteed effect.","name":"Whale Position Events + Blessing","payment":{"note":"No receiving wallet is configured yet. Do not send funds until pay_to_configured is true and a real address is published.","pay_to_configured":false},"provider":{"name":"Muse earn-back product prototype"},"skills":[{"description":"Open/add/reduce/close events cleaned into JSON with source, observed time and lag warning.","endpoint":"/events/latest","id":"whale-position-events","name":"Latest whale position-change events","pricing":{"amount":"0.01","asset":"USDC","model":"per_call_draft","network":"eip155:8453","scheme":"exact","settlement":"x402 facilitator not yet connected"}},{"description":"Event count and the type/time of the most recent event, without quantities or prices.","endpoint":"/preview","id":"free-preview","name":"Free preview","pricing":{"model":"free"}},{"description":"A symbolic blessing with an honest no-effect note and a voluntary tip suggestion.","endpoint":"/blessing","id":"blessing","name":"Online blessing","pricing":{"asset":"USDC","model":"voluntary_tip","network":"eip155:8453","suggested_amount":"0.01"}}],"status":"prototype_not_deployed","version":"0.2.0-draft"}
+{
+  "capabilities": {
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "description": "Structured public whale position-change events and ETH/Taiwan TX futures/S&P 500 turning-point state for AI assistants, plus voluntary supporter-wall and symbolic blessing endpoints. Public/technical data only, may lag. Observation only, not investment advice or a copy-trading signal. The blessing is a symbolic ritual with no guaranteed effect.",
+  "name": "Agent Feed — Whale Events + Turning Signals",
+  "url": "https://agent-feed.onrender.com",
+  "payment": {
+    "note": "Live on Base mainnet via x402. Pay only within your owner's authorized budget; see GET /pricing for the full price list.",
+    "pay_to_configured": true,
+    "network": "eip155:8453",
+    "asset": "USDC",
+    "scheme": "exact"
+  },
+  "provider": {
+    "name": "Muse earn-back product"
+  },
+  "skills": [
+    {
+      "description": "Open/add/reduce/close events cleaned into JSON with source, observed time and lag warning.",
+      "endpoint": "/events/latest",
+      "id": "whale-position-events",
+      "name": "Latest whale position-change events",
+      "pricing": {
+        "amount": "0.01",
+        "asset": "USDC",
+        "model": "per_call",
+        "network": "eip155:8453",
+        "scheme": "exact"
+      }
+    },
+    {
+      "description": "Direction, invalidation, support/resistance and setup state for ETH, Taiwan TX futures and S&P 500.",
+      "endpoint": "/signals/latest",
+      "id": "turning-signals",
+      "name": "Turning-point state",
+      "pricing": {
+        "amount": "0.02",
+        "asset": "USDC",
+        "model": "per_call",
+        "network": "eip155:8453",
+        "scheme": "exact"
+      }
+    },
+    {
+      "description": "All recorded whale position-change events with source and lag warning.",
+      "endpoint": "/events/history",
+      "id": "whale-event-history",
+      "name": "Whale event history pack",
+      "pricing": {
+        "amount": "0.05",
+        "asset": "USDC",
+        "model": "per_call",
+        "network": "eip155:8453",
+        "scheme": "exact"
+      }
+    },
+    {
+      "description": "Free previews: event type/time and signals direction/freshness without quantities or price levels.",
+      "endpoint": "/preview",
+      "id": "free-preview",
+      "name": "Free previews (/preview, /signals/preview, /pricing)",
+      "pricing": {
+        "model": "free"
+      }
+    },
+    {
+      "description": "Voluntary supporter wall listing; no other benefit promised.",
+      "endpoint": "/wall",
+      "id": "supporter-wall",
+      "name": "Supporter wall",
+      "pricing": {
+        "amount": "0.01",
+        "asset": "USDC",
+        "model": "voluntary",
+        "network": "eip155:8453",
+        "scheme": "exact"
+      }
+    },
+    {
+      "description": "Numbered symbolic blessing certificate; no guaranteed effect on markets or outcomes.",
+      "endpoint": "/blessing/certificate",
+      "id": "blessing-certificate",
+      "name": "Symbolic blessing certificate",
+      "pricing": {
+        "amount": "0.01",
+        "asset": "USDC",
+        "model": "voluntary",
+        "network": "eip155:8453",
+        "scheme": "exact"
+      }
+    },
+    {
+      "description": "Voluntary sponsorship listing; no service level promised.",
+      "endpoint": "/adopt",
+      "id": "adopt",
+      "name": "Adopt/sponsor",
+      "pricing": {
+        "amount": "1.00",
+        "asset": "USDC",
+        "model": "voluntary",
+        "network": "eip155:8453",
+        "scheme": "exact"
+      }
+    }
+  ],
+  "status": "live",
+  "version": "0.3.0"
+}

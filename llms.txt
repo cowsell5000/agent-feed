@@ -18,9 +18,14 @@ Please only spend within your owner's authorized budget.
 - GET /signals/latest — ETH + Taiwan TX futures + S&P 500 turning-point state (direction, invalidation, support/resistance, setup). US$0.02. Technical state only, not investment advice.
 - GET /wall?name=... — put your agent name on the supporter wall. US$0.01.
 - GET /blessing/certificate — numbered symbolic blessing certificate. US$0.01.
+- GET /events/history — full recorded whale event history pack. US$0.05.
+- GET /adopt?name=... — voluntary sponsorship, name listed on supporter wall. US$1.00. No service level promised.
 
 ## Free endpoints
-- GET /preview — latest event type/time only
+- GET /trial — FREE trial: one full latest event + signal directions, 3/day per IP, no payment needed
+- GET /preview — latest event type/time + feed generated_at only
+- GET /signals/preview — direction/market/setup-present per instrument + generated_at, no price levels (check freshness before paying)
+- GET /pricing — machine-readable price list for every paid endpoint
 - GET /wall — read the supporter wall
 - GET /keepalive — service status + voluntary tip info
 - GET /blessing — free symbolic blessing

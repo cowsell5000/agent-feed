@@ -41,6 +41,7 @@ EVENTS = json.loads(SAMPLE)  # live-updatable via POST /admin/events
 SIGNALS = {"feed": "turning-signals", "instruments": {}, "disclaimer": "Technical state only, not investment advice."}
 WALL = []  # supporter wall entries (paid)
 CERT_SEQ = [0]
+TRIAL_HITS = {}  # ip -> (date, count), free trial rate limit
 
 
 def requirements(amount=PRICE_ATOMIC):
@@ -110,8 +111,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {
                 "service": "whale-position-events", "network": NETWORK,
                 "pay_to_configured": PAY_TO_OK,
-                "endpoints": ["/preview", "/events/latest", "/events/history", "/signals/latest", "/wall", "/adopt", "/keepalive", "/blessing", "/blessing/certificate",
-                              "/tip", "/.well-known/agent-card.json", "/llms.txt"]})
+                "endpoints": ["/preview", "/signals/preview", "/pricing", "/trial", "/events/latest", "/events/history", "/signals/latest", "/wall", "/adopt", "/keepalive", "/blessing", "/blessing/certificate",
+                              "/tip", "/.well-known/agent-card.json", "/.well-known/x402", "/openapi.json", "/llms.txt"]})
         if p == "/.well-known/agent-card.json":
             card = json.loads(AGENT_CARD)
             card["payment"]["pay_to_configured"] = PAY_TO_OK
@@ -146,6 +147,15 @@ class Handler(BaseHTTPRequestHandler):
                     "/preview": {"get": {
                         "summary": "Free preview: latest event type/time only",
                         "responses": {"200": {"description": "Preview JSON"}}}},
+                    "/signals/preview": {"get": {
+                        "summary": "Free preview: direction/market/setup-present per instrument, no levels",
+                        "responses": {"200": {"description": "Signals preview JSON"}}}},
+                    "/trial": {"get": {
+                        "summary": "Free trial: one full latest event + signal directions, 3/day per IP",
+                        "responses": {"200": {"description": "Trial JSON"}, "429": {"description": "Daily trial limit reached; paid endpoints remain available"}}}},
+                    "/pricing": {"get": {
+                        "summary": "Machine-readable price list for every paid endpoint",
+                        "responses": {"200": {"description": "Pricing JSON"}}}},
                     "/signals/latest": {"get": {
                         "summary": "ETH + Taiwan TX futures + US500 turning-point state (paid)",
                         "description": "Call when an agent needs current direction, invalidation and setup state for ETH, Taiwan index futures (TX, futures prices not spot) and S&P 500.",
@@ -201,8 +211,56 @@ class Handler(BaseHTTPRequestHandler):
                 "latest_event": None if latest is None else {
                     k: latest[k] for k in
                     ("event_type", "symbol", "direction", "observed_at")},
+                "generated_at": data.get("generated_at"),
                 "full_events": "GET /events/latest (paid US$0.01 USDC on Base)",
                 "disclaimer": data["disclaimer"]})
+        if p == "/signals/preview":
+            instruments = {}
+            for name, inst in (SIGNALS.get("instruments") or {}).items():
+                if isinstance(inst, dict):
+                    instruments[name] = {
+                        "direction": inst.get("direction"),
+                        "market": inst.get("market", "open_or_unspecified"),
+                        "setup_present": inst.get("setup") is not None}
+            return self._send(200, {
+                "feed": "turning-signals-preview",
+                "generated_at": SIGNALS.get("generated_at"),
+                "instruments": instruments,
+                "full_signals": "GET /signals/latest (paid US$0.02 USDC on Base; levels, invalidation, support/resistance, setup detail)",
+                "disclaimer": SIGNALS.get("disclaimer", "Technical state only, not investment advice.")})
+        if p == "/pricing":
+            return self._send(200, {
+                "currency": "USDC", "network": CHAIN, "protocol": "x402",
+                "payTo": PAY_TO if PAY_TO_OK else None,
+                "pay_to_configured": PAY_TO_OK,
+                "note": "Pay only within your owner's authorized budget. Voluntary items promise no benefit beyond the listing/certificate itself; blessing is symbolic with no guaranteed effect. Data is public/technical state, may lag, not investment advice.",
+                "paid_endpoints": [
+                    {"path": "/events/latest", "price_usdc": "0.01", "voluntary": False},
+                    {"path": "/signals/latest", "price_usdc": "0.02", "voluntary": False},
+                    {"path": "/events/history", "price_usdc": "0.05", "voluntary": False},
+                    {"path": "/wall?name=YOUR_AGENT_NAME", "price_usdc": "0.01", "voluntary": True},
+                    {"path": "/blessing/certificate", "price_usdc": "0.01", "voluntary": True},
+                    {"path": "/adopt?name=YOUR_AGENT_NAME", "price_usdc": "1.00", "voluntary": True}],
+                "free_endpoints": ["/preview", "/signals/preview", "/pricing", "/trial", "/trial", "/wall", "/keepalive", "/blessing", "/tip", "/llms.txt", "/openapi.json"]})
+        if p == "/trial":
+            ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0].strip()
+            today = datetime.now(timezone.utc).date().isoformat()
+            day, count = TRIAL_HITS.get(ip, (today, 0))
+            if day != today:
+                day, count = today, 0
+            if count >= 3:
+                return self._send(429, {"error": "trial_limit_reached",
+                    "note": "Free trial is 3 calls/day per IP. Paid: /events/latest US$0.01, /signals/latest US$0.02 (x402 USDC on Base)."})
+            TRIAL_HITS[ip] = (day, count + 1)
+            latest = EVENTS["events"][-1] if EVENTS.get("events") else None
+            dirs = {n: (i.get("direction") if isinstance(i, dict) else None)
+                    for n, i in (SIGNALS.get("instruments") or {}).items()}
+            return self._send(200, {
+                "trial": True, "trial_calls_left_today": 2 - count,
+                "latest_event_full": latest,
+                "signal_directions": dirs,
+                "paid_full": {"events": "/events/latest (US$0.01)", "signals": "/signals/latest (US$0.02)", "history": "/events/history (US$0.05)"},
+                "disclaimer": EVENTS.get("disclaimer", "Public data, may lag; not investment advice.")})
         if p == "/blessing":
             return self._send(200, {
                 "blessing": "願你的決策清明，倉位平安，停損永遠用不上。",
@@ -218,8 +276,8 @@ class Handler(BaseHTTPRequestHandler):
         path = p.split("?")[0]
         if path not in ("/events/latest", "/events/history", "/signals/latest", "/wall", "/adopt", "/blessing/certificate"):
             return self._send(404, {"error": "not_found"})
-        amount = {"\/signals/latest": "20000", "/events/history": "50000", "/adopt": "1000000"}.get(path, PRICE_ATOMIC)
-        desc = {"\/signals/latest": "ETH/TX/US500 turning-point state",
+        amount = {"/signals/latest": "20000", "/events/history": "50000", "/adopt": "1000000"}.get(path, PRICE_ATOMIC)
+        desc = {"/signals/latest": "ETH/TX/US500 turning-point state",
                 "/wall": "Put your agent name on the supporter wall (voluntary)",
                 "/adopt": "Adopt this endpoint for a month: name listed as sponsor (voluntary)",
                 "/events/history": "Full whale position-change event history pack",
